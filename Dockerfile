@@ -1,45 +1,33 @@
-# ---------- 1. Base image ----------
-FROM node:20-alpine AS base
-
-# ---------- 2. Dependencies stage ----------
-FROM base AS deps
+# ---------- Build stage ----------
+FROM node:20-alpine AS builder
 WORKDIR /app
 
-# Copy only dependency files first (better caching)
+# Install dependencies
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# ---------- 3. Build stage ----------
-FROM base AS builder
-WORKDIR /app
-
-# Copy installed dependencies
-COPY --from=deps /app/node_modules ./node_modules
-
-# Copy the rest of the project
+# Copy source
 COPY . .
 
-# Build Next.js app
+# Build Next.js
 RUN npm run build
 
-# ---------- 4. Production runtime ----------
+# ---------- Runtime stage ----------
 FROM node:20-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
 
-# Create non-root user for security
-RUN addgroup -g 1001 -S nodejs \
-  && adduser -S nextjs -u 1001
+# Non-root user
+RUN adduser -S nextjs
 
-# Copy only required build output
+# Copy standalone output only
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/.next ./.next
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
 
 USER nextjs
 
 EXPOSE 3000
 
-CMD ["npm", "start"]
+CMD ["node", "server.js"]
